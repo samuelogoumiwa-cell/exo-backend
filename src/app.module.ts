@@ -1,7 +1,10 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './auth/auth.module';
+import { ProfilesModule } from './profiles/profiles.module';
+import { OffersModule } from './offers/offers.module';
+import { OriginGuardMiddleware } from './common/origin-guard.middleware';
 
 function validateEnvironment(environment: Record<string, unknown>): Record<string, unknown> {
   const nodeEnv = String(environment.NODE_ENV ?? 'development');
@@ -51,6 +54,13 @@ function validateEnvironment(environment: Record<string, unknown>): Record<strin
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
     DatabaseModule,
     AuthModule,
+    ProfilesModule,
+    OffersModule,
   ],
+  providers: [OriginGuardMiddleware],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(OriginGuardMiddleware).forRoutes({ path: '*', method: RequestMethod.ALL });
+  }
+}

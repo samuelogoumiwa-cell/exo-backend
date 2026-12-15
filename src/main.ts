@@ -26,7 +26,7 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: frontendOrigin ? [frontendOrigin] : false,
     credentials: true,
-    methods: ['GET', 'POST', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type'],
   });
   app.setGlobalPrefix('api/v1');
@@ -39,8 +39,8 @@ async function bootstrap(): Promise<void> {
 
   if (!isProduction) {
     const swaggerConfig = new DocumentBuilder()
-      .setTitle('TaskD Identity API')
-      .setDescription('Inscription, connexion et gestion des sessions TaskD.')
+      .setTitle('TaskD User API')
+      .setDescription('Comptes, profils, CV, offres et tâches TaskD.')
       .setVersion('1.0.0')
       .addCookieAuth('__Host-taskd_session', { type: 'apiKey', in: 'cookie' })
       .build();

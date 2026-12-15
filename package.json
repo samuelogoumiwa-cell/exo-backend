@@ -2,7 +2,7 @@
   "name": "taskd-identity-service",
   "version": "1.0.0",
   "private": true,
-  "description": "API d'inscription et de connexion TaskD avec NestJS et PostgreSQL",
+  "description": "API utilisateur TaskD : authentification, profils, CV, offres et tâches avec NestJS et PostgreSQL",
   "license": "UNLICENSED",
   "packageManager": "pnpm@12.15.0",
   "engines": {
