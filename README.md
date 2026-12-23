@@ -166,3 +166,22 @@ La migration `002-user-marketplace.sql` crée les tables de profils, CV, compét
 ### Périmètre actuel
 
 Les parcours d’inscription/connexion, profil/CV, publication d’offres/tâches, recherche et candidature sont présents. Le stockage de pièces jointes, les quiz, la sélection finale d’un candidat, les paiements et les statistiques d’exécution nécessitent les modules correspondants et restent à développer.
+
+
+## Pipeline GitHub Actions et déploiement
+
+Le workflow [`.github/workflows/pipeline.yml`](.github/workflows/pipeline.yml), nommé **Pipeline**, vérifie les pull requests vers `develop` et `main`. À chaque push sur `develop`, il déploie sur l’environnement GitHub `development`; un push sur `main` déploie sur `production`, uniquement après le job `check`.
+
+Le job `check` utilise Node.js 24.13.0 (`.nvmrc`) et pnpm 12.15.0, installe avec `pnpm install --frozen-lockfile`, puis exécute ESLint, le contrôle TypeScript, les migrations sur PostgreSQL temporaire, le test HTTP d’inscription/connexion/session/déconnexion. Les seuils de couverture (80 % lignes, 75 % branches et 80 % fonctions) portent sur `AuthController`; les autres modules ne sont pas encore inclus dans cette couverture, la compilation NestJS et la construction Docker sans publication.
+
+### Configuration GitHub
+
+Créez les environnements **development** et **production** dans les paramètres du dépôt. Dans chacun, définissez les variables `SSH_HOST`, `SSH_USER`, `DEPLOY_PATH` (chemin absolu sans espace, par exemple `/opt/taskd-api`) et `SSH_KNOWN_HOSTS` (empreinte hôte vérifiée du serveur). Ajoutez le secret `SSH_PRIVATE_KEY` contenant la clé privée de déploiement sans passphrase. La clé publique correspondante doit être autorisée dans `~/.ssh/authorized_keys` du compte de déploiement. Ne publiez jamais la clé privée.
+
+Le compte SSH doit pouvoir utiliser Docker et écrire dans `DEPLOY_PATH`. Le serveur doit avoir Docker Compose, `gzip`, `bash`, `grep`, `find`, `sort` et `cut`. Le DNS et le réseau doivent permettre au conteneur API et au serveur d’atteindre la base PostgreSQL.
+
+Sur le serveur, créez `DEPLOY_PATH/deploy/.env` avant le premier push. Ce fichier n’est jamais envoyé par la pipeline et doit contenir `DATABASE_URL`, `FRONTEND_ORIGIN` (HTTPS), `COOKIE_SECURE=true`, `SMTP_URL`, `EMAIL_FROM`, et si nécessaire `DATABASE_SSL`. `TASKD_HOST_PORT` est facultatif (par défaut `3000`) et doit rester accessible au reverse proxy local; si dev et production sont sur le même serveur, donnez-leur deux ports distincts. La base doit être joignable depuis le serveur pour le `pg_dump` et depuis le conteneur pour l’API; les environnements development et production doivent utiliser des bases distinctes. Le job production crée un dump PostgreSQL vérifié avant les migrations et conserve les 7 plus récents; le déploiement garde les 3 images les plus récentes et restaure automatiquement l’image précédente si le contrôle de santé échoue.
+
+La route `GET /api/v1/health` vérifie aussi la connexion PostgreSQL. Les migrations doivent rester compatibles avec la version applicative précédente afin que le retour arrière de l’image puisse fonctionner sans annuler une migration.
+
+Dans **Settings → Rules → Rulesets**, rendez le job `check` obligatoire avant fusion sur `main`. Les PR n’exécutent jamais le job `deploy`. Cette API utilise des sessions persistées en PostgreSQL, pas des JWT : aucun secret `JWT_SECRET_PROD` n’est nécessaire.

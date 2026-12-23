@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
-import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import type { Pool, QueryResultRow } from 'pg';
 import { DATABASE_POOL } from '../database/database.constants';
 import type { PublicUser, UserRole, UserStatus } from '../auth/auth.types';
 import type { UpdateProfileDto } from './dto/update-profile.dto';

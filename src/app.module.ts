@@ -4,6 +4,7 @@ import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './auth/auth.module';
 import { ProfilesModule } from './profiles/profiles.module';
 import { OffersModule } from './offers/offers.module';
+import { HealthModule } from './health/health.module';
 import { OriginGuardMiddleware } from './common/origin-guard.middleware';
 
 function validateEnvironment(environment: Record<string, unknown>): Record<string, unknown> {
@@ -56,6 +57,7 @@ function validateEnvironment(environment: Record<string, unknown>): Record<strin
     AuthModule,
     ProfilesModule,
     OffersModule,
+    HealthModule,
   ],
   providers: [OriginGuardMiddleware],
 })

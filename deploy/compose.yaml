@@ -1,0 +1,28 @@
+services:
+  api:
+    image: ${TASKD_IMAGE:?TASKD_IMAGE doit être fourni par deploy.sh}
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+    ports:
+      - 127.0.0.1:${TASKD_HOST_PORT:-3000}:3000
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 10

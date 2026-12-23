@@ -1,0 +1,123 @@
+name: Pipeline
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: taskd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: taskd
+          POSTGRES_USER: taskd
+          POSTGRES_PASSWORD: taskd-local-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U taskd -d taskd"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      PORT: 3000
+      DATABASE_URL: postgres://taskd:taskd-local-only@127.0.0.1:5432/taskd
+      DATABASE_SSL: 'false'
+      FRONTEND_ORIGIN: http://localhost:3001
+      COOKIE_SECURE: 'false'
+      COOKIE_DOMAIN: ''
+      SMTP_URL: ''
+      EMAIL_FROM: ''
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Apply database migrations
+        run: pnpm db:migrate
+      - name: Build API
+        run: pnpm build
+      - name: Test API and coverage thresholds
+        run: pnpm test
+      - name: Build Docker image (not published)
+        run: docker build --pull --tag taskd-backend:ci .
+
+  deploy:
+    name: deploy
+    needs: check
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+    env:
+      DEPLOY_ENV: ${{ github.ref_name == 'main' && 'production' || 'development' }}
+      SSH_HOST: ${{ vars.SSH_HOST }}
+      SSH_USER: ${{ vars.SSH_USER }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+      SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+      IMAGE: taskd-backend:${{ github.sha }}
+      SSH_CONTROL_PATH: /home/runner/.ssh/cm/%C
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build deployment image
+        run: docker build --pull --tag "$IMAGE" .
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          : "${SSH_PRIVATE_KEY:?Configure the SSH_PRIVATE_KEY secret in this environment.}"
+          : "${SSH_HOST:?Configure SSH_HOST in this environment.}"
+          : "${SSH_USER:?Configure SSH_USER in this environment.}"
+          : "${DEPLOY_PATH:?Configure DEPLOY_PATH in this environment.}"
+          : "${SSH_KNOWN_HOSTS:?Configure SSH_KNOWN_HOSTS with the server host key.}"
+          [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9/_-]+$ ]]
+          mkdir -p "$HOME/.ssh/cm"
+          chmod 700 "$HOME/.ssh" "$HOME/.ssh/cm"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/taskd_deploy"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/taskd_deploy" "$HOME/.ssh/known_hosts"
+          ssh -i "$HOME/.ssh/taskd_deploy" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ControlMaster=yes -o ControlPersist=10m -o ControlPath="$SSH_CONTROL_PATH" -MNf "$SSH_USER@$SSH_HOST"
+      - name: Upload image and deployment files, then deploy
+        run: |
+          set -euo pipefail
+          remote="$SSH_USER@$SSH_HOST"
+          ssh_opts=(-i "$HOME/.ssh/taskd_deploy" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ControlMaster=auto -o ControlPath="$SSH_CONTROL_PATH")
+          ssh "${ssh_opts[@]}" "$remote" "mkdir -p '$DEPLOY_PATH/deploy/backups' '$DEPLOY_PATH/migrations' '$DEPLOY_PATH/scripts'"
+          docker save "$IMAGE" | gzip -1 | ssh "${ssh_opts[@]}" "$remote" 'gzip -dc | docker load'
+          scp "${ssh_opts[@]}" deploy/compose.yaml deploy/deploy.sh "$remote:$DEPLOY_PATH/deploy/"
+          scp "${ssh_opts[@]}" scripts/migrate.cjs "$remote:$DEPLOY_PATH/scripts/"
+          scp "${ssh_opts[@]}" migrations/*.sql "$remote:$DEPLOY_PATH/migrations/"
+          ssh "${ssh_opts[@]}" "$remote" "bash '$DEPLOY_PATH/deploy/deploy.sh' '$IMAGE' '$DEPLOY_ENV'"
+      - name: Close SSH control connection
+        if: always()
+        run: ssh -i "$HOME/.ssh/taskd_deploy" -o IdentitiesOnly=yes -o BatchMode=yes -o ControlPath="$SSH_CONTROL_PATH" -O exit "$SSH_USER@$SSH_HOST" || true
